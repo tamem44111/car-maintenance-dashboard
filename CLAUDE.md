@@ -56,7 +56,12 @@ decisions per minute.
 
 **Verify against his real data when it is relevant.** His backup file exposed things no
 synthetic test would: oil changed at 4,086 km against a 9,600 km schedule, and an odometer
-reading that goes backwards.
+reading that goes backwards. To load a backup into a local copy, open `index.html` and run
+`await Features.applyImport(data, 'replace')` in the console with the parsed file.
+
+**Do not rebuild what he had removed.** On 2026-11-14 he chose to drop the fuel log, custom
+reminders, the trip planner and keep-or-sell, and to remove the old screens with them. They
+are listed in README under "One design". Ask before bringing any of them back.
 
 **Be honest about limits.** He values a straight answer more than an encouraging one. The
 commercial assessment concluded "do not build the consumer subscription app" and that was the
@@ -65,11 +70,11 @@ right call to state plainly.
 ## Every change, without exception
 
 1. **Open `checks.html` and press Run.** It automates what used to be five manual steps:
-   parsing, every page and every modal in both languages, the overflow sweep at 402px,
-   and the raw-`${...}` bug class. It runs the real app in a 402px iframe: the classic
-   screens (`classic.html`) first, then the new design (`index.html`, the `[new]` checks),
-   driving its forms by tapping and typing. It snapshots and restores `localStorage`, and
-   leaves the receipt photos alone, so a run cannot eat his records.
+   parsing, every screen and every sheet in both languages, the overflow sweep at 402px,
+   and the raw-`${...}` bug class. It loads the real app (`index.html`) in a 402px iframe,
+   checks the rules by calling the shared code, then drives the screens by tapping and
+   typing. It snapshots and restores `localStorage`, and leaves the receipt photos alone,
+   so a run cannot eat his records.
    If `sw.js` changed, `node sw.check.js` too; the iframe can't reach the worker.
 2. **Add a check for whatever you just fixed**, so it cannot come back. That is the
    point of the suite; a fix with no check is half done.

@@ -149,7 +149,9 @@ const Recommendations = {
 
     // getEffective runs for every item on every screen. Read-only, like Storage._read.
     _customRaw: null,
+
     _customData: {},
+
     _readCustom() {
         const raw = localStorage.getItem('autocare_custom_recs');
         if (raw !== this._customRaw) {
@@ -221,67 +223,28 @@ const Recommendations = {
     // Everything selectable when logging a job
     logTypes() { return this.ALL_TYPES.concat(this.LOG_ONLY_TYPES, ['Other']); },
 
-    // How the picker is laid out. Grouping and order are presentation only —
-    // the strings are data keys, so regrouping never touches stored history.
-    // Every type in logTypes() appears here exactly once, except LEGACY_TYPES.
-    GROUPS: [
-        ['Routine',               ['Oil Change', 'Tire Rotation', 'Air Filter', 'Cabin Air Filter']],
-        ['Brakes',                ['Brake Inspection', 'Front Brake Pads', 'Rear Brake Pads', 'Front Brake Discs', 'Rear Brake Discs', 'Brake Fluid']],
-        ['Engine & drivetrain',   ['Transmission', 'Spark Plugs', 'Coolant Flush', 'Timing Belt']],
-        ['Steering & suspension', ['Tires', 'Alignment', 'Suspension', 'Wheel Bearing']],
-        ['Electrical & climate',  ['Battery', 'AC Service']],
-        ['Other',                 ['Periodic Inspection', 'Other']]
-    ],
-
-    // What the car currently owes, most urgent first — the pinned row at the top
-    // of the picker. Usually one to three items.
-    dueTypes(car, limit = 5) {
-        if (!car) return [];
-        return this.ALL_TYPES
-            .map(type => this.getMaintenanceStatus(car, type))
-            .filter(st => st && st.status !== 'ok' && st.status !== 'unknown')
-            .sort((a, b) => (a.status === b.status ? 0 : a.status === 'overdue' ? -1 : 1))
-            .slice(0, limit);
-    },
-
-    isBrakeType(t) { return typeof t === 'string' && /brake/i.test(t); },
-
     // The periodic technical inspection (Fahes) is date-driven, not mileage-driven,
     // so it carries no km interval — the certificate's own expiry date governs it.
     isInspectionType(t) { return t === 'Periodic Inspection'; },
-
-    // Scheduled items this car has no record for. Not overdue — just unknown.
-    unknownTypes(car) {
-        if (!car) return [];
-        return this.ALL_TYPES.filter(type => {
-            const st = this.getMaintenanceStatus(car, type);
-            return st && st.status === 'unknown';
-        });
-    },
-
-    getAllForCar(car) {
-        const result = {};
-        this.ALL_TYPES.forEach(type => {
-            if (!this.appliesTo(car, type)) return;
-            const rec = this.getEffective(car, type);
-            if (rec) result[type] = rec;
-        });
-        return result;
-    },
 
     // ── Brake pads, by measurement ──
     // A fixed interval is a guess at how fast pads wear; a thickness someone
     // measured is what they have actually done. So once a set has been measured,
     // the measurement decides, and the interval is only the fallback.
     PAD_TYPES: ['Front Brake Pads', 'Rear Brake Pads'],
+
     PAD_MIN_MM: 3,          // replace at this thickness
+
     PAD_LOW_MM: 4.5,        // plan the job from here down
+
     // What a new set is taken to start at when nobody measured it on the day. New
     // pads are 10 to 12 mm; the top of that range makes the worked-out wear faster,
     // so the estimate errs towards replacing early rather than late.
     PAD_NEW_MM: 12,
+
     // Two points this close together say more about the gauge than about the wear
     PAD_MIN_DAYS: 60,
+
     // An estimate resting on a measurement older than this is asked to be renewed
     PAD_STALE_DAYS: 365,
 
@@ -338,7 +301,6 @@ const Recommendations = {
     // Full due-status for a service, evaluating BOTH km and time — due on whichever comes first.
     // Returns null if no recommendation exists for this type.
     getMaintenanceStatus(car, type) {
-        const T = (s, v) => (typeof I18N !== 'undefined' ? I18N.t(s, v) : s);
         if (!this.appliesTo(car, type)) return null;
         const rec = this.getEffective(car, type);
         if (!rec || !rec.km) return null;
@@ -362,7 +324,6 @@ const Recommendations = {
         if (!last) {
             return {
                 type, rec, status: 'unknown', binding: null,
-                detail: T('No record yet'),
                 kmRemaining: null, daysRemaining: null, usedPct: 0,
                 nextKm: null, nextDate: null, kmEtaDate: null, kmDaysRemaining: null,
                 dueDate: null, dueDays: null, rate: Storage.getDailyKmRate(car.id),
@@ -444,23 +405,8 @@ const Recommendations = {
             dueDays = kmDaysRemaining;
         }
 
-        const fmtDays = d => d < 0 ? T('{d} days overdue', {d: Math.abs(d)})
-            : d === 0 ? T('Due today')
-            : d <= 60 ? T('in {d} days', {d})
-            : T('in {m} months', {m: Math.round(d / 30)});
-
-        let detail;
-        if (binding === 'time') {
-            detail = fmtDays(daysRemaining);
-        } else {
-            detail = kmRemaining <= 0 ? T('{km} km over', {km: Math.abs(kmRemaining).toLocaleString()})
-                : T('{km} km left', {km: kmRemaining.toLocaleString()});
-            // add the ETA so a km-based item still reads as a date
-            if (kmDaysRemaining > 0 && kmRemaining > 0) detail += ' · ~' + fmtDays(kmDaysRemaining).replace('in ', '').replace('خلال ', '');
-        }
-
         return {
-            type, rec, status, binding, detail,
+            type, rec, status, binding,
             kmRemaining, daysRemaining, usedPct: Math.round(usedPct),
             nextKm, hasKm: lastKm > 0, kmEstimated, nextDate: nextDate.toISOString().split('T')[0],
             kmEtaDate, kmDaysRemaining, dueDate, dueDays, rate,
@@ -481,13 +427,12 @@ const Recommendations = {
     // used to keep its own copy of the dates, which drifted: the oil reminder froze a
     // km estimate as a calendar deadline and called it overdue with 551 km left.
     // Follows the schedule on every render, so no change to a record, an interval or
-    // the climate setting can leave the two disagreeing. A reminder the owner pushed
-    // back keeps the date he chose.
+    // the climate setting can leave the two disagreeing.
     syncAutoReminders() {
         const cars = Storage.getCars();
         const updates = [];
         Storage.getReminders('all').forEach(r => {
-            if (!r.autoCreated || r.autoDoc || r.retest || r.completed || r.snoozed) return;
+            if (!r.autoCreated || r.autoDoc || r.retest || r.completed) return;
             if (!this.ALL_TYPES.includes(r.type)) return;
             const car = cars.find(c => c.id === r.carId);
             const st = car ? this.getMaintenanceStatus(car, r.type) : null;

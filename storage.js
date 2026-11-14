@@ -20,13 +20,15 @@ const Storage = {
         return this._withDefaults(localStorage.getItem(this._key));
     },
 
-    // The read path. One dashboard asks for the records several hundred times, and
+    // The read path. One screen asks for the records several hundred times, and
     // parsing the whole database each time was most of what drawing a page cost.
     // Compared against the stored text rather than cleared on save, so a write from
     // anywhere else is still seen. Callers get their own arrays but share the rows,
     // so nothing may write to a row that came from here; writers use getAll().
     _readRaw: null,
+
     _readData: null,
+
     _read() {
         const raw = localStorage.getItem(this._key);
         if (raw !== this._readRaw || !this._readData) {
@@ -44,6 +46,7 @@ const Storage = {
         const p = n => String(n).padStart(2, '0');
         return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate());
     },
+
     today() { return this.dateStr(); },
 
     save(data) {
@@ -129,12 +132,6 @@ const Storage = {
         return true;
     },
 
-    deleteFromTrash(trashId) {
-        const data = this.getAll();
-        data.trash = data.trash.filter(t => t.id !== trashId);
-        this.save(data);
-    },
-
     // Every bill still referenced by a live OR trashed service (so restores keep photos)
     getAllReferencedBills() {
         const data = this.getAll();
@@ -177,28 +174,6 @@ const Storage = {
         return data.cars[idx];
     },
 
-    // A car takes its whole history with it, so the trash entry carries the lot
-    // and a restore brings everything back together.
-    deleteCar(id) {
-        const data = this.getAll();
-        const car = data.cars.find(c => c.id === id);
-        if (!car) return;
-        const extras = {
-            services: data.services.filter(s => s.carId === id),
-            reminders: data.reminders.filter(r => r.carId === id),
-            fuelLogs: data.fuelLogs.filter(f => f.carId === id),
-            odometerLogs: (data.odometerLogs || []).filter(o => o.carId === id),
-            snoozes: (data.snoozes || []).filter(s => s.carId === id)
-        };
-        data.services = data.services.filter(s => s.carId !== id);
-        data.reminders = data.reminders.filter(r => r.carId !== id);
-        data.fuelLogs = data.fuelLogs.filter(f => f.carId !== id);
-        data.odometerLogs = (data.odometerLogs || []).filter(o => o.carId !== id);
-        data.snoozes = (data.snoozes || []).filter(s => s.carId !== id);
-        this.save(data);
-        this._toTrash('car', 'cars', id, extras);
-    },
-
     // --- Services ---
     getServices(carId) {
         const services = this._read().services;
@@ -216,8 +191,6 @@ const Storage = {
         data.services.push(service);
         this.save(data);
         this._syncOdometer(service.carId, service.mileage, service.date);
-        // Actually doing the job ends any postponement of it. Merely checking does not.
-        if (!service.checkOnly) this.clearSnooze(service.carId, service.type);
         return service;
     },
 
@@ -262,8 +235,6 @@ const Storage = {
         if (idx !== -1) { data.reminders[idx] = { ...data.reminders[idx], ...updates }; this.save(data); }
     },
 
-    deleteReminder(id) { this._toTrash('reminder', 'reminders', id); },
-
     // The app replacing its own reminder is not the owner deleting something, so it
     // stays out of Recently Deleted, where a dozen of them were burying real entries.
     dropReminder(id) {
@@ -277,15 +248,6 @@ const Storage = {
         const logs = this._read().fuelLogs;
         if (carId && carId !== 'all') return logs.filter(f => f.carId === carId);
         return logs.slice();
-    },
-
-    addFuelLog(log) {
-        const data = this.getAll();
-        log.id = Date.now().toString() + Math.random().toString(36).substr(2, 4);
-        data.fuelLogs.push(log);
-        this.save(data);
-        this._syncOdometer(log.carId, log.odometer, log.date);
-        return log;
     },
 
     // Keep the car's odometer current using the latest reading from any log/service
@@ -375,6 +337,7 @@ const Storage = {
     // estimate can never be mistaken for a reading, and it improves by itself as
     // readings are added around it.
     KM_NEAR_DAYS: 45,
+
     kmOn(carId, date, ignoreId) {
         if (!carId || !date) return null;
         const all = this.getOdometerReadings(carId).filter(r => r.id !== ignoreId);
@@ -401,6 +364,7 @@ const Storage = {
     // wrong, and both are handed back. A few km the wrong way round is a reading
     // typed from memory the next morning, not a mistake worth raising.
     CONFLICT_KM: 100,
+
     getReadingConflicts(carId) {
         const all = this.getOdometerReadings(carId);
         const out = [];
@@ -433,7 +397,9 @@ const Storage = {
     // How recent a stretch counts as "how you drive now", and how much of it is
     // needed before that stretch is trusted over the lifetime figure.
     RECENT_WINDOW_DAYS: 120,
+
     RECENT_MIN_SPAN_DAYS: 21,
+
     RECENT_MIN_KM: 500,
 
     _rateBetween(a, b) {
@@ -474,17 +440,6 @@ const Storage = {
         return full;
     },
 
-    // Both figures, for saying plainly when the two disagree
-    getRateDetail(carId) {
-        const now = this.getDailyKmRate(carId);
-        const lifetime = this.getDailyKmRate(carId, { lifetime: true });
-        if (!now || !lifetime) return null;
-        const changePct = Math.round((now / lifetime - 1) * 100);
-        // A percent or two apart is the same answer; only call it a change when it
-        // would actually move a due date.
-        return { now, lifetime, changePct, recent: Math.abs(changePct) >= 5 };
-    },
-
     // Estimated odometer *right now*: last confirmed reading projected forward
     // at the car's average daily rate. This is what keeps km-based reminders
     // counting down between manual updates.
@@ -510,41 +465,6 @@ const Storage = {
         return this.getProjectedMileage(car).km;
     },
 
-    // Driving pattern from every reading source. For "all cars" the per-car
-    // rates are summed (odometers of different cars can't be differenced).
-    getDrivingStats(carId) {
-        const rateFor = id => this.getDailyKmRate(id);
-        let kmPerDay = null;
-        if (carId && carId !== 'all') {
-            kmPerDay = rateFor(carId);
-        } else {
-            const rates = this.getCars().map(c => rateFor(c.id)).filter(r => r && r > 0);
-            if (rates.length) kmPerDay = rates.reduce((s, r) => s + r, 0);
-        }
-        if (!kmPerDay || kmPerDay <= 0) return null;
-        return {
-            kmPerDay,
-            kmPerMonth: kmPerDay * 30.44,
-            kmPerYear: kmPerDay * 365
-        };
-    },
-
-    // How stale the odometer is; drives the "update your odometer" nudge
-    getOdometerFreshness(car) {
-        const last = this.getLastReading(car);
-        if (!last || !last.date) return { stale: true, daysSince: null, never: !last };
-        const daysSince = Math.floor((new Date() - new Date(last.date)) / 86400000);
-        return { stale: daysSince >= 30, daysSince, never: false, lastKm: last.km, lastDate: last.date };
-    },
-
-    updateFuelLog(id, updates) {
-        const data = this.getAll();
-        const idx = data.fuelLogs.findIndex(f => f.id === id);
-        if (idx !== -1) { data.fuelLogs[idx] = { ...data.fuelLogs[idx], ...updates }; this.save(data); }
-    },
-
-    deleteFuelLog(id) { this._toTrash('fuel', 'fuelLogs', id); },
-
     // --- Bills ---
     // A service may carry several bills (parts from one shop, labour from another).
     // When bills exist they are the source of truth for cost; otherwise the
@@ -558,7 +478,7 @@ const Storage = {
 
     // An accident repair is a one-off, not wear: its parts still count for the
     // schedule, but its cost stays out of every running figure (spend totals,
-    // cost per km, monthly bars, averages, keep-or-sell) or one crash would
+    // cost per km, averages, the forecast) or one crash would
     // distort them for years. getServiceCost stays the bills' value; when
     // insurance paid, what it cost the owner is 0.
     getOwnCost(service) {
@@ -567,15 +487,6 @@ const Storage = {
 
     getRunningCost(service) {
         return service && service.accident ? 0 : this.getServiceCost(service);
-    },
-
-    getAccidentTotals(carId) {
-        const list = this.getServices(carId).filter(s => s.accident);
-        return {
-            count: list.length,
-            value: list.reduce((sum, s) => sum + this.getServiceCost(s), 0),
-            own: list.reduce((sum, s) => sum + this.getOwnCost(s), 0)
-        };
     },
 
     getBills(carId) {
@@ -667,24 +578,6 @@ const Storage = {
         });
     },
 
-    getExpiredWarranties(carId) {
-        const cars = this.getCars();
-        const out = [];
-        this.getBills(carId).forEach(b => {
-            const car = cars.find(c => c.id === b.carId);
-            const w = this.getWarrantyStatus(b, car);
-            if (w && w.status === 'expired') out.push({ bill: b, car, warranty: w });
-        });
-        return out.sort((a, b) => new Date(b.bill.date) - new Date(a.bill.date));
-    },
-
-    // --- Computed ---
-    getTotalExpenses(carId) {
-        const serviceCost = this.getServices(carId).reduce((sum, s) => sum + this.getRunningCost(s), 0);
-        const fuelCost = this.getFuelLogs(carId).reduce((sum, f) => sum + (parseFloat(f.totalCost) || 0), 0);
-        return serviceCost + fuelCost;
-    },
-
     getServiceExpenses(carId) {
         return this.getServices(carId).reduce((sum, s) => sum + this.getRunningCost(s), 0);
     },
@@ -702,57 +595,6 @@ const Storage = {
             .map(r => ({ r, d: this.getReminderStatus(r, cars.find(c => c.id === r.carId)).effDays }))
             .sort((a, b) => (a.d === null ? Infinity : a.d) - (b.d === null ? Infinity : b.d))
             .map(x => x.r);
-    },
-
-    // Overdue reminders that are not a scheduled job. Those are scored from the
-    // schedule, and their reminder is a view of the same job, not a second one.
-    _overdueExtras(car) {
-        return this.getUpcomingReminders(car.id).filter(r =>
-            !Recommendations.ALL_TYPES.includes(r.type) && this.getReminderStatus(r, car).status === 'overdue');
-    },
-
-    getOverdueCount(car) {
-        const scheduled = Recommendations.ALL_TYPES.filter(type => {
-            const st = Recommendations.getMaintenanceStatus(car, type);
-            return st && st.status === 'overdue';
-        }).length;
-        return scheduled + this._overdueExtras(car).length;
-    },
-
-    getFuelConsumption(carId) {
-        const logs = this.getFuelLogs(carId).sort((a, b) => new Date(a.date) - new Date(b.date));
-        if (logs.length < 2) return null;
-        const results = [];
-        for (let i = 1; i < logs.length; i++) {
-            if (logs[i].carId === logs[i-1].carId) {
-                const dist = parseFloat(logs[i].odometer) - parseFloat(logs[i-1].odometer);
-                const liters = parseFloat(logs[i].liters);
-                if (dist > 0 && liters > 0) {
-                    results.push({
-                        date: logs[i].date,
-                        lPer100km: (liters / dist * 100).toFixed(1),
-                        costPerKm: (parseFloat(logs[i].totalCost) / dist).toFixed(2),
-                        distance: dist,
-                    });
-                }
-            }
-        }
-        return results;
-    },
-
-    // Flags an abnormal jump in fuel consumption (early warning of a mechanical issue)
-    getFuelAnomaly(carId) {
-        const c = this.getFuelConsumption(carId);
-        if (!c || c.length < 4) return null;
-        const latest = parseFloat(c[c.length - 1].lPer100km);
-        const prior = c.slice(0, -1);
-        const avg = prior.reduce((s, x) => s + parseFloat(x.lPer100km), 0) / prior.length;
-        if (avg <= 0) return null;
-        const pct = ((latest - avg) / avg) * 100;
-        if (pct >= 15) {
-            return { latest: latest.toFixed(1), avg: avg.toFixed(1), pct: Math.round(pct), date: c[c.length - 1].date };
-        }
-        return null;
     },
 
     // Average historical cost for a service type (used to estimate upcoming spend)
@@ -835,7 +677,7 @@ const Storage = {
     },
 
     // Running cost split into its parts. Fuel is almost always the larger half,
-    // and it is estimated rather than logged — see Features.getFuelEstimate —
+    // and it is estimated rather than logged — see Features.getFuelEstimateFor —
     // so the two are kept separate and labelled rather than silently summed.
     getCostBreakdown(carId) {
         const span = this.getTrackedKm(carId);
@@ -857,38 +699,10 @@ const Storage = {
         };
     },
 
-    getCostPerKm(carId) {
-        const b = this.getCostBreakdown(carId);
-        return b ? b.totalPerKm : null;
-    },
-
-    // Spend within a given YYYY-MM month
-    getMonthlySpend(carId, yearMonth) {
-        let total = 0;
-        this.getServices(carId).forEach(s => { if (s.date && s.date.substring(0, 7) === yearMonth) total += this.getRunningCost(s); });
-        this.getFuelLogs(carId).forEach(f => { if (f.date && f.date.substring(0, 7) === yearMonth) total += parseFloat(f.totalCost) || 0; });
-        return total;
-    },
-
-    // This-month vs last-month delta (for trend arrows)
-    getSpendTrend(carId) {
-        const now = new Date();
-        const thisYM = this.dateStr(now).substring(0, 7);
-        // The 1st at local midnight is still the month before in UTC, so "last month"
-        // quietly read the one before it.
-        const lastYM = this.dateStr(new Date(now.getFullYear(), now.getMonth() - 1, 1)).substring(0, 7);
-        const cur = this.getMonthlySpend(carId, thisYM);
-        const prev = this.getMonthlySpend(carId, lastYM);
-        let pct = null;
-        if (prev > 0) pct = Math.round(((cur - prev) / prev) * 100);
-        else if (cur > 0) pct = 100;
-        return { current: cur, previous: prev, pct };
-    },
-
     // ── Reminder status ──
     // Reminders carry both a due date and a due odometer. Judging them on the date
-    // alone made the Reminders page disagree with the maintenance schedule — a
-    // reminder already past its km target could still read "In 789d".
+    // alone made a reminder disagree with the maintenance schedule: one already
+    // past its km target could still count as 789 days away.
     getReminderStatus(reminder, car) {
         const today = new Date();
         let daysRemaining = null;
@@ -909,50 +723,14 @@ const Storage = {
         const effDays = horizons.length ? Math.min(...horizons) : null;
         const soon = !overdue && effDays !== null && effDays <= 7;
 
-        // Describe by whichever limit runs out first
-        const kmIsBinding = kmDays !== null && (daysRemaining === null || kmDays < daysRemaining);
-        let detail;
-        const T = (str, vars) => (typeof I18N !== 'undefined' ? I18N.t(str, vars) : str);
-        if (overdue) {
-            if (kmRemaining !== null && kmRemaining <= 0) detail = T('{km} km over', {km: Math.abs(kmRemaining).toLocaleString()});
-            else detail = T('{d}d overdue', {d: Math.abs(daysRemaining)});
-        } else if (kmIsBinding) {
-            detail = T('{km} km left', {km: kmRemaining.toLocaleString()});
-        } else if (daysRemaining !== null) {
-            detail = daysRemaining === 0 ? T('Due today') : T('In {d}d', {d: daysRemaining});
-        } else {
-            detail = '—';
-        }
-
         return {
             status: reminder.completed ? 'done' : overdue ? 'overdue' : soon ? 'soon' : 'ok',
-            detail, daysRemaining, kmRemaining, effDays, kmIsBinding
+            daysRemaining, kmRemaining, effDays
         };
     },
 
-    // Push a reminder out without pretending it was done. Moves the km target as
-    // well, otherwise a km-bound reminder would fire again immediately.
-    snoozeReminder(id, days) {
-        const data = this.getAll();
-        const r = data.reminders.find(x => x.id === id);
-        if (!r) return;
-        const base = r.dueDate ? new Date(r.dueDate) : new Date();
-        const from = base > new Date() ? base : new Date();
-        from.setDate(from.getDate() + days);
-        r.dueDate = this.dateStr(from);
-        const rate = this.getDailyKmRate(r.carId);
-        if (r.dueMileage && rate) {
-            const car = data.cars.find(c => c.id === r.carId);
-            const now = car ? this.getEffectiveMileage(car) : 0;
-            const target = Math.max(parseInt(r.dueMileage) || 0, now) + Math.round(rate * days);
-            r.dueMileage = String(target);
-        }
-        r.snoozed = true;
-        this.save(data);
-    },
-
-    // Insurance / Istimara / Fahes should appear on the Reminders page too, not
-    // only as Action Center warnings, so they exist wherever you happen to look.
+    // Insurance, registration and the inspection each keep a reminder that follows
+    // the date on the car, which is what a notification is raised from.
     DOC_REMINDERS: [
         { field: 'insuranceExpiry',    type: 'Insurance Renewal' },
         { field: 'registrationExpiry', type: 'Registration Renewal' },
@@ -987,165 +765,6 @@ const Storage = {
             }
         });
         if (changed) this.save(data);
-    },
-
-    // ── Service insights ──
-    // Compares the interval you actually achieve against the recommended one, using
-    // the mileage on your own records. Everything needed is already stored; this
-    // just surfaces it.
-    getServiceInsights(carId) {
-        const cars = this.getCars().filter(c => carId === 'all' || c.id === carId);
-        const groups = [];
-        cars.forEach(car => {
-            const byType = {};
-            this.getServices(car.id).forEach(s => {
-                if (!s.mileage || !s.date) return;
-                (byType[s.type] = byType[s.type] || []).push(s);
-            });
-            const rate = this.getDailyKmRate(car.id);
-            const kmPerYear = rate ? rate * 365 : null;
-            const items = [];
-            Object.entries(byType).forEach(([type, list]) => {
-                list.sort((a, b) => parseInt(a.mileage) - parseInt(b.mileage));
-                const costs = list.map(s => this.getRunningCost(s)).filter(c => c > 0);
-                const avgCost = costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : null;
-                const gaps = [];
-                for (let i = 1; i < list.length; i++) {
-                    const km = parseInt(list[i].mileage) - parseInt(list[i - 1].mileage);
-                    if (km > 0) gaps.push(km);
-                }
-                if (!gaps.length) return;                       // need at least two to compare
-                const avgKm = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-                const rec = Recommendations.getEffective(car, type);
-                const recKm = rec && rec.km ? rec.km : null;
-                const ratio = recKm ? avgKm / recKm : null;
-
-                let verdict = null, note = null, yearlyDelta = null;
-                if (ratio !== null) {
-                    if (ratio < 0.7) {
-                        verdict = 'frequent';
-                        note = 'More often than the schedule asks';
-                        if (kmPerYear && avgCost) {
-                            yearlyDelta = ((kmPerYear / avgKm) - (kmPerYear / recKm)) * avgCost;
-                        }
-                    } else if (ratio <= 1.15) {
-                        verdict = 'onschedule'; note = 'Matching the schedule';
-                    } else {
-                        verdict = 'stretched'; note = 'Going further than recommended';
-                    }
-                }
-                items.push({
-                    type, count: list.length, avgKm: Math.round(avgKm), recKm, ratio, verdict, note,
-                    avgCost, lastCost: costs.length ? costs[costs.length - 1] : null,
-                    firstCost: costs.length ? costs[0] : null,
-                    yearlyDelta, perYear: kmPerYear && avgKm ? kmPerYear / avgKm : null
-                });
-            });
-            items.sort((a, b) => (b.yearlyDelta || 0) - (a.yearlyDelta || 0) || a.type.localeCompare(b.type));
-            if (items.length) groups.push({ car, carName: car.make + ' ' + car.model, items });
-        });
-        return groups;
-    },
-
-    // ── Tyre age ──
-    // Rubber hardens with heat and time regardless of tread depth, which matters
-    // more here than tread wear does.
-    // ── Postponing ────────────────────────────────────────────────────────
-    // Not every due job can be done the week it falls due — time and money get in
-    // the way. Without a way to say "later", the only tool to hand is logging the
-    // job as done, which tells the schedule the opposite of the truth and quietly
-    // pushes the next one out by a full interval.
-    //
-    // A postponement changes WHEN YOU ARE TOLD, never WHETHER IT IS DUE. The
-    // schedule is untouched: getMaintenanceStatus still reports overdue, and the
-    // item stays visible under Postponed with the date it comes back. Nothing can
-    // disappear by being postponed.
-    snoozeItem(carId, type, days, note) {
-        const data = this.getAll();
-        const until = new Date();
-        until.setDate(until.getDate() + Math.max(1, parseInt(days) || 7));
-        const untilStr = this.dateStr(until);
-        const existing = data.snoozes.find(s => s.carId === carId && s.type === type);
-        if (existing) {
-            existing.until = untilStr;
-            existing.times = (existing.times || 1) + 1;
-            if (note !== undefined) existing.note = note;
-        } else {
-            data.snoozes.push({
-                id: 'sn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                carId, type, until: untilStr, times: 1,
-                createdAt: this.today(),
-                note: note || ''
-            });
-        }
-        this.save(data);
-        return untilStr;
-    },
-
-    // Expired postponements are dropped on read, so an item returns on its own.
-    getSnooze(carId, type) {
-        const today = this.today();
-        return this._read().snoozes.find(s =>
-            s.carId === carId && s.type === type && s.until > today) || null;
-    },
-
-    getActiveSnoozes(carId) {
-        const today = this.today();
-        return this._read().snoozes
-            .filter(s => s.until > today && (!carId || carId === 'all' || s.carId === carId))
-            .sort((a, b) => a.until.localeCompare(b.until));
-    },
-
-    clearSnooze(carId, type) {
-        const data = this.getAll();
-        const before = data.snoozes.length;
-        data.snoozes = data.snoozes.filter(s => !(s.carId === carId && s.type === type));
-        if (data.snoozes.length !== before) this.save(data);
-    },
-
-    // ── Planning a journey ────────────────────────────────────────────────
-    // This owner drives between cities, so the useful question is not "what is
-    // due?" but "what runs out while I am 700 km from home?". Everything here is
-    // the existing schedule read forward over one trip's distance.
-    planTrip(carId, tripKm) {
-        const car = this.getCars().find(c => c.id === carId);
-        if (!car || !(tripKm > 0)) return null;
-        const startKm = this.getEffectiveMileage(car);
-        const endKm = startKm + tripKm;
-
-        // What is already overdue before setting off, and what falls due en route
-        const overdue = [], during = [];
-        Recommendations.ALL_TYPES.forEach(type => {
-            const st = Recommendations.getMaintenanceStatus(car, type);
-            if (!st || st.status === 'unknown') return;
-            if (st.status === 'overdue') { overdue.push(st); return; }
-            if (st.nextKm && st.nextKm > startKm && st.nextKm <= endKm) {
-                during.push({ ...st, atKm: st.nextKm, intoTrip: st.nextKm - startKm });
-            }
-        });
-        during.sort((a, b) => a.intoTrip - b.intoTrip);
-
-        // Tyres are the item that strands you at speed, and they are judged
-        // separately from the schedule, so they are checked separately here too.
-        const tyre = this.getTyreStatus(car);
-        const tyreRunsOut = tyre && tyre.kmLeft !== null && tyre.kmLeft < tripKm
-            ? { atKm: startKm + Math.max(0, tyre.kmLeft), intoTrip: Math.max(0, tyre.kmLeft) } : null;
-
-        // Cost of the drive itself
-        const fuelEst = (typeof Features !== 'undefined') ? Features.getFuelEstimateFor(carId, tripKm) : null;
-        const breakdown = this.getCostBreakdown(carId);
-        const wear = breakdown ? breakdown.maintPerKm * tripKm : null;
-
-        return {
-            tripKm, startKm, endKm,
-            overdue, during, tyre, tyreRunsOut,
-            unknown: Recommendations.unknownTypes(car),
-            fuelCost: fuelEst ? fuelEst.cost : null,
-            litres: fuelEst ? fuelEst.litres : null,
-            wearCost: wear,
-            totalCost: (fuelEst ? fuelEst.cost : 0) + (wear || 0),
-            days: (() => { const r = this.getDailyKmRate(carId); return r > 0 ? Math.round(tripKm / r) : null; })()
-        };
     },
 
     // Tyres get their own logic rather than joining the generic schedule, because
@@ -1214,98 +833,7 @@ const Storage = {
         return {
             years: Math.round(years * 10) / 10,
             madeOn: made,
-            status: years >= 6 ? 'replace' : years >= 5 ? 'ageing' : 'ok'
+            status: years >= this.TYRE_AGE_REPLACE ? 'replace' : years >= this.TYRE_AGE_WARN ? 'ageing' : 'ok'
         };
     },
-
-    // ── Keep-or-sell analysis ──
-    // Fuel is deliberately excluded from the verdict: you would pay it on any car,
-    // so it says nothing about whether THIS car is worth keeping. Maintenance does.
-    getOwnershipAnalysis(carId) {
-        const car = this.getCars().find(c => c.id === carId);
-        if (!car) return null;
-        const yearAgo = new Date();
-        yearAgo.setFullYear(yearAgo.getFullYear() - 1);
-
-        let maint12 = 0, fuel12 = 0;
-        this.getServices(carId).forEach(s => { if (s.date && new Date(s.date) >= yearAgo) maint12 += this.getRunningCost(s); });
-        this.getFuelLogs(carId).forEach(f => { if (f.date && new Date(f.date) >= yearAgo) fuel12 += parseFloat(f.totalCost) || 0; });
-
-        // Distance per year. Readings inside the window rarely span a full 12 months,
-        // so scale the observed span up to a year rather than reporting a short span
-        // as if it were annual — otherwise cost-per-km comes out far too high.
-        const readings = this.getOdometerReadings(carId).filter(r => new Date(r.date) >= yearAgo);
-        let km12 = null;
-        if (readings.length >= 2) {
-            const first = readings[0], last = readings[readings.length - 1];
-            const spanDays = (new Date(last.date) - new Date(first.date)) / 86400000;
-            const km = last.km - first.km;
-            if (spanDays >= 1 && km > 0) {
-                km12 = spanDays >= 300 ? km : Math.round((km / spanDays) * 365);
-            }
-        }
-        if (km12 === null) {
-            const rate = this.getDailyKmRate(carId);
-            if (rate) km12 = Math.round(rate * 365);
-        }
-
-        const value = parseFloat(car.marketValue) || 0;
-        const ratio = value > 0 ? maint12 / value : null;
-        let verdict = null, headline = null;
-        if (ratio !== null) {
-            if (ratio < 0.15) { verdict = 'healthy'; headline = 'Worth keeping'; }
-            else if (ratio < 0.30) { verdict = 'watch'; headline = 'Keep an eye on it'; }
-            else { verdict = 'consider'; headline = 'Consider replacing'; }
-        }
-        return {
-            maint12, fuel12, total12: maint12 + fuel12, km12, value, ratio, verdict, headline,
-            maintPerKm: km12 && km12 > 0 ? maint12 / km12 : null,
-            totalPerKm: km12 && km12 > 0 ? (maint12 + fuel12) / km12 : null,
-            hasValue: value > 0
-        };
-    },
-
-    getCarHealthScore(car) {
-        const recs = Recommendations.getAllForCar(car);
-        let totalItems = 0, healthyItems = 0, unknownItems = 0;
-
-        // Each scheduled service evaluated on whichever-comes-first (km OR time).
-        // Items with no record are left out of the score altogether rather than
-        // counted as healthy — scoring a guess is how a 429,000 km car came to
-        // read 93/100 on services nobody had ever recorded.
-        Object.keys(recs).forEach(type => {
-            const st = Recommendations.getMaintenanceStatus(car, type);
-            if (!st) return;
-            if (st.status === 'unknown') { unknownItems++; return; }
-            totalItems++;
-            if (st.status === 'ok') healthyItems++;
-            else if (st.status === 'soon') healthyItems += 0.5;
-            // overdue contributes 0
-        });
-
-        // Check insurance
-        if (car.insuranceExpiry) {
-            totalItems++;
-            const days = Math.ceil((new Date(car.insuranceExpiry) - new Date()) / 86400000);
-            if (days > 30) healthyItems++;
-            else if (days > 0) healthyItems += 0.5;
-        }
-        // Check registration
-        if (car.registrationExpiry) {
-            totalItems++;
-            const days = Math.ceil((new Date(car.registrationExpiry) - new Date()) / 86400000);
-            if (days > 30) healthyItems++;
-            else if (days > 0) healthyItems += 0.5;
-        }
-
-        // Overdue reminders penalty
-        healthyItems = Math.max(0, healthyItems - this._overdueExtras(car).length * 0.5);
-
-        if (totalItems === 0) return { score: null, label: 'Not enough records', color: 'blue', totalItems, unknownItems };
-        const score = Math.round((healthyItems / totalItems) * 100);
-        const base = { score, totalItems, unknownItems };
-        if (score >= 80) return { ...base, label: 'Good', color: 'green' };
-        if (score >= 50) return { ...base, label: 'Fair', color: 'orange' };
-        return { ...base, label: 'Needs Attention', color: 'red' };
-    }
 };

@@ -1,26 +1,10 @@
 // ═══════════════════════════════════════════
 // NEXT.JS — the app's screens: Home, History and Car.
 //
-// The numbers come from the same Storage, Recommendations and Features code the
-// classic screens use (classic.html), so the two can never disagree. Everything
-// that changes a record is in forms.js.
+// The numbers come from storage.js, recommendations.js and features.js, which hold
+// every record and every rule; nothing is worked out here that is not also shown.
+// Everything that changes a record is in forms.js.
 // ═══════════════════════════════════════════
-
-// The backup code in features.js was written for the classic screens and talks to
-// them through `App`. Here the same calls are answered with this design's sheets,
-// so one tested export and import serves both.
-const App = {
-    currentPage: 'next',
-    openModal(title, html) {
-        Next.showSheet(Next.sheetHead(t(title)) + `<div class="classic">${html}</div><button type="button" id="modal-save" hidden></button>`);
-    },
-    closeModal() { Next.closeSheet(); },
-    renderPage() { Next.render(); },
-    navigate() { Next.render(); },
-    paintLang() {}
-};
-// A message from that shared code arrives as a sheet, not a system popup
-window.alert = message => Next.notice(String(message));
 
 const Next = {
     HORIZON_KM: 20000,      // how far ahead the road strip looks
@@ -334,8 +318,7 @@ const Next = {
                 <label class="quiet">${t('Restore a backup')}<input type="file" accept=".json,application/json" data-import hidden></label>`;
             return;
         }
-        // Auto reminders are a view of the schedule, brought up to date on every draw,
-        // as the classic screens do.
+        // Auto reminders are a view of the schedule, brought up to date on every draw
         Recommendations.syncAutoReminders();
         const screen = this.screen();
         app.innerHTML = this[screen + 'HTML'](car) + this.dockHTML(screen);
@@ -759,8 +742,6 @@ const Next = {
                 ${row('data-do="calendar"', '', t('Add to Calendar'), t('Document dates and due dates, with alerts'))}
                 ${row('data-do="carEdit"', '', t('Car details'), `<bdi dir="auto">${esc([car.make, car.model, car.year, car.plate].filter(Boolean).join(' '))}</bdi>`)}
                 ${deleted ? row('data-do="trash"', '', t('Deleted records'), this.count(deleted, '{n} record, kept for 30 days', '{n} records, kept for 30 days')) : ''}
-                <a class="row" href="classic.html"><span class="row-main"><strong>${t('Classic screens')}</strong><span>${t('Car details, fuel log, trip planner, deleted records')}</span></span>
-                    <span class="chev">${this.icon('chev', 'flip')}</span></a>
             </section>`;
     },
 

@@ -290,13 +290,6 @@ label.quiet { text-align: center; cursor: pointer; }
 .sheet .picks .chip.pick { background: var(--line); }
 .sheet .picks .chip.pick[aria-pressed="true"] { background: var(--accent); }
 
-/* The backup sheet comes from the shared code with the classic screens' class names */
-.classic { margin-top: 10px; padding: 16px; border-radius: 22px; background: var(--card); font-size: 16px; line-height: 1.4; }
-.classic .imp-choices { display: grid; gap: 8px; margin-top: 14px; }
-.classic .btn { padding: 14px; border-radius: 14px; font-size: 16px; font-weight: 600; text-align: center; background: var(--line); color: var(--ink); }
-.classic .btn-primary { background: var(--accent); color: var(--on-accent); }
-.classic .field-note { display: block; font-size: 13.5px; color: var(--dim); margin-bottom: 6px; }
-.classic .imp-warn { margin-top: 10px; color: var(--red); font-weight: 500; }
 
 /* ── A receipt, full screen ── */
 #viewer { position: fixed; inset: 0; z-index: 30; display: none; background: #000; }
@@ -314,7 +307,6 @@ svg.back { transform: scaleX(-1); }
 @keyframes rise { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
 
-.note { margin-top: 18px; text-align: center; font-size: 13px; color: var(--dim); }
 
 /* ── Floating tab bar ── */
 .dock { position: fixed; inset-inline: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); display: flex; gap: 10px; align-items: center; max-width: 480px; margin: 0 auto; padding: 0 14px; pointer-events: none; }

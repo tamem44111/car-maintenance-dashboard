@@ -46,7 +46,7 @@ function worker({ network, cached }) {
 
 const page = (body, ok = true) => new Response(body, { status: ok ? 200 : 500 });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const url = `${ORIGIN}/app.js`;
+const url = `${ORIGIN}/storage.js`;
 let failed = 0;
 const check = (name, cond, detail) => {
     console.log(`${cond ? 'pass' : 'FAIL'}  ${name}${cond ? '' : `  (${detail})`}`);

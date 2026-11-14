@@ -3,8 +3,7 @@
 //
 // Each form is a sheet. What is typed lives in Next.form as it is typed, so a sheet
 // can be redrawn (the next step, a warning) without losing a keystroke. Saving goes
-// through the shared code in features.js and storage.js, the same code the classic
-// screens save through.
+// through features.js and storage.js, which hold the rules for what a record means.
 // ═══════════════════════════════════════════
 
 Object.assign(Next, {
@@ -32,7 +31,7 @@ Object.assign(Next, {
     onChange(e) {
         const el = e.target;
         if (el.dataset.file !== undefined) return this.addPhotos(el);
-        if (el.dataset.import !== undefined && el.files[0]) { Features.importData(el.files[0]); el.value = ''; }
+        if (el.dataset.import !== undefined && el.files[0]) { this.importFile(el.files[0]); el.value = ''; }
     },
 
     // The small parts of a form that follow the typing, without redrawing the sheet
@@ -95,7 +94,7 @@ Object.assign(Next, {
         el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
     },
 
-    // A message from the shared code (a finished backup, a file that is not a backup)
+    // Something the owner needs told: a finished backup, a file that is not a backup
     notice(message) {
         this.form = null;
         this.showSheet(this.sheetHead('AutoCare') + `<p class="say">${esc(message)}</p>
@@ -793,7 +792,57 @@ ${t('A due date is today\'s estimate. Add the file again after a service and the
 
     do_climate(value) { localStorage.setItem('autocare_climate', value); this.render(); },
 
-    do_backup() { Features.exportData(); },
+    // ── Backup and restore ──
+    do_backup() {
+        Features.exportData().then(r => {
+            if (!r) return;             // backed out of the share sheet: nothing was saved
+            this.render();
+            this.notice([
+                t(r.how === 'share' ? 'Backup shared ({mb} MB)' : 'Backup saved ({mb} MB)', { mb: r.mb }), '',
+                t('{n} car(s)', { n: r.cars }),
+                t('{n} service record(s)', { n: r.services }),
+                t('{n} receipt photo(s)', { n: r.photos }) + (r.missing ? ' ' + t('({n} could not be read)', { n: r.missing }) : ''),
+                t('Settings and custom intervals included'), '',
+                t(r.how === 'share' ? 'Save it to Files or iCloud Drive so your history is not on this phone alone.' : 'Keep this file in Files or iCloud Drive.')
+            ].join('\n'));
+        }).catch(() => this.notice(t('Could not build the backup file.')));
+    },
+
+    // A file is read first and only then acted on: what is in it, whether this phone
+    // holds newer records, and the two things that can be done with it.
+    importFile(file) {
+        Features.readBackup(file).then(info => {
+            this.form = { kind: 'import', info, warn: '' };
+            this.showSheet(this.importHTML());
+        }).catch(e => this.notice(e.message));
+    },
+
+    importHTML() {
+        const { data, inFile, onPhone, older } = this.form.info;
+        const long = iso => (iso ? this.date(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+        return this.sheetHead(t('Restore a backup'), t('This file has {n} service records, the latest on {d}.', { n: data.services.length, d: long(inFile) }))
+            + (older ? `<p class="warn" role="alert">${t('This phone has newer records, up to {d}. Replacing removes them.', { d: long(onPhone) })}</p>` : '')
+            + `<button type="button" class="primary" data-do="importAs" data-arg="replace">${t('Replace everything on this phone')}</button>
+            <p class="hint">${t('To restore a backup. The records and settings here become the ones in the file.')}</p>
+            <button type="button" class="secondary" data-do="importAs" data-arg="merge">${t('Add to what is here')}</button>
+            <p class="hint">${t('Keeps everything on this phone and adds only what it does not have.')}</p>`;
+    },
+
+    do_importAs(mode) {
+        const data = this.form.info.data;
+        this.form = null;
+        Features.applyImport(data, mode).then(r => {
+            this.closeSheet();
+            this.render();
+            this.notice([
+                t('Import complete'), '',
+                t('{n} car(s)', { n: r.cars }),
+                t('{n} service record(s)', { n: r.services }),
+                t('{n} receipt photo(s)', { n: r.photos }) + (r.failed ? ' ' + t('({n} could not be read)', { n: r.failed }) : ''),
+                t(r.settings === 'kept' ? 'Settings left as they were' : r.settings === 'restored' ? 'Settings restored' : 'No settings in this file — check climate mode in Settings')
+            ].join('\n'));
+        }).catch(() => { this.closeSheet(); this.render(); this.notice(t('Records imported, but some receipt photos could not be restored.')); });
+    },
 
     do_notify() {
         Notification.requestPermission().then(() => { Features.scheduleNotifications(); this.render(); });

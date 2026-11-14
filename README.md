@@ -11,20 +11,19 @@ Bilingual (EN/AR) offline-first PWA for tracking car maintenance, built for Saud
 
 | File | Responsibility |
 |---|---|
-| `index.html` | The app: the new design's page (Home, History, Car), opened by the installed icon |
+| `index.html` | The app's one page: Home, History and Car, opened by the installed icon |
 | `next/next.js` | Its three screens and the sheets that show a visit or a receipt |
-| `next/forms.js` | Everything in it that changes a record: logging, editing, odometer, documents, intervals, settings |
+| `next/forms.js` | Everything that changes a record: logging, editing, odometer, documents, intervals, fuel, tyres, car details, backup and restore |
 | `next/next.css` | Its look. Follows the phone's light and dark; mirrors for Arabic through logical properties |
-| `classic.html` | The screens it replaced, kept one tap away (Car, Settings, Classic screens) |
-| `i18n.js` | EN/AR dictionary + RTL. Keys are the English strings themselves |
-| `storage.js` | All data + computation: services, odometer, warranties, trash, insights, keep-or-sell |
-| `recommendations.js` | Manufacturer service intervals, whichever-comes-first due logic |
-| `features.js` | Action Center, Documents, Warranty Center, bills, analytics, settings, backup |
+| `storage.js` | The records and what is worked out from them: odometer, driving rate, costs, warranties, tyres, trash |
+| `recommendations.js` | The maker's service intervals, whichever-comes-first due logic, pad wear from measurements |
+| `features.js` | What every screen shares and none of it draws: backup and restore, saving a visit, documents, the calendar file, notifications, the fuel estimate |
 | `photos.js` | Receipt images: in-browser compression + IndexedDB |
-| `app.js` | The classic screens: routing, rendering, all modals |
+| `i18n.js` | The Arabic dictionary + RTL. Keys are the English strings themselves |
 | `sw.js` | Service worker. **Bump `CACHE` on every deploy** |
 | `checks.html` / `checks.js` | The verification suite. Open and press Run |
 | `sw.check.js` | The service worker's fetch handling, against a fake network. `node sw.check.js` |
+| `classic.html`, `next/index.html` | Two addresses the app once lived at. Each only redirects to `./` |
 
 Data lives in `localStorage` (`autocare_data`) except receipt photos, which are in IndexedDB.
 
@@ -42,26 +41,26 @@ using the driving rate, so a km-based item can drive a calendar reminder.
 
 **Checking something is not doing it.** A record can be marked `checkOnly`, and then it is
 kept as history with any measurement intact, but `getMaintenanceStatus` skips it when
-looking for the last service, `getTyreStatus` does not treat it as a new set, no "next one
-due" reminder is created, and a postponement of that item still stands. Without it the only
+looking for the last service, `getTyreStatus` does not treat it as a new set, and no "next
+one due" reminder is created. Without it the only
 way to record a brake-pad measurement was to file a pad replacement, which reset a 40,000
 km interval for work nobody did — the same trap that turned "change next oil service" into
 a completed spark plug job.
 
 **An accident repair is not running cost.** A record marked `accident` still counts for the
-schedule like any other, but `getRunningCost` returns 0 for it, so it stays out of spend
-totals, cost per km, the monthly bars, average-cost estimates and keep-or-sell. One crash
-would otherwise distort all of those for years. `insurancePaid` (only offered alongside
-`accident`) makes `getOwnCost` 0 while `getServiceCost` keeps the bills' value as the
-repair's worth. The Expenses page names the accident total on its own line, outside the totals.
+schedule like any other, but `getRunningCost` returns 0 for it, so it stays out of cost
+per km, average-cost estimates and the forecast. One crash would otherwise distort all of
+those for years. `insurancePaid` (only offered alongside `accident`) makes `getOwnCost` 0
+while `getServiceCost` keeps the bills' value as the repair's worth. History shows what
+insurance paid beside the visit and never adds it to a total.
 
 **Automatic reminders are a view of the schedule.** `Recommendations.syncAutoReminders` runs on
 every render and makes each automatic reminder match `getMaintenanceStatus`, so a change to a
 record, an interval or the climate setting can't leave the two disagreeing. They used to keep
 their own copy of the dates: the oil reminder froze a km estimate as a calendar deadline and
 called itself overdue with 551 km left. `dueDate` is the time limit and `dueMileage` the km
-limit; neither is an estimate. Only a reminder the owner pushed back (`snoozed`) is left alone.
-Notes on these reminders are composed at display time by `Features.reminderNote`.
+limit; neither is an estimate. Reminders are not shown as a list anywhere now: they are what a
+notification is raised from, so they have to agree with the schedule the screens show.
 
 **Only the newest record speaks for the car.** `Recommendations.isNewest` guards everything a
 record writes beyond itself: the oil interval, the next-due reminder, the Fahes date. Saving an
@@ -84,36 +83,40 @@ getter must never be written to**. Anything that changes data uses `getAll()`, c
 private copy, then `save()`. `checks.js` verifies that drawing every screen leaves the shared
 copy untouched.
 
-**Importing never uses a system prompt.** `confirm()` made Cancel mean "replace everything".
-`_showImportChoice` asks in the app, says when the file is older than the phone, and closes the
-Settings form it ran from, because that stale form saved back over the import and wiped the
-fuel setting. Adding (`merge`) never overrides what the phone already has.
+**Restoring asks in the app, before it changes anything.** `confirm()` once made Cancel mean
+"replace everything". `Features.readBackup` reads the file and reports what is in it, including
+whether this phone holds newer records; the sheet then offers the two things that can be done.
+`Features.applyImport(data, 'replace')` makes the phone match the file, settings included;
+`'merge'` keeps everything here and adds only what is missing, and never overrides an interval
+or a setting the phone already has. Closing the sheet restores nothing.
 
 **A weak signal must not hold the app up.** `sw.js` is network-first with a 2.5-second limit
 before it serves the saved copy; the slow download still refreshes the cache for next time.
 
-**The new design is the app; the old screens are `classic.html`.** It was built beside the
-app as a read-only preview, one screen at a time, and took over on 2026-11-12. The measured
-reasons for it: Home was about four screens of eight equal blocks, there were seven tabs, 29
-records took nine screens, and the add-service form had 39 fields. Now: a one-screen Home
-with a "road ahead" strip, history by visit, a Car screen (schedule, documents, tyres,
-warranties, costs, settings), and logging in three steps. It loads the same `storage.js`,
-`recommendations.js` and `features.js` as the classic screens, so the two cannot show
-different numbers. Not rebuilt, and reached through Classic screens: the car's own details,
-the fuel log, the trip planner, keep-or-sell, custom reminders, and the trash.
+**One design, since 2026-11-14.** The app was rebuilt beside its old screens during November
+2026 and they were then removed. The measured reasons for the rebuild: Home was about four
+screens of eight equal blocks, there were seven tabs, 29 records took nine screens, and the
+add-service form had 39 fields. Now: a one-screen Home with a "road ahead" strip, history by
+visit, a Car screen (schedule, documents, tyres, warranties, costs, settings), and logging in
+three steps. Removed with the old screens, by the owner's decision, because he did not use
+them: the fuel log (tank by tank), custom reminders, the trip planner, keep-or-sell, the health
+score, postponing a job, the expenses charts, the printed history and the mechanics list.
+Their code is in git before commit "Remove the old screens". Backups still carry `fuelLogs`,
+`snoozes` and the `mechanics` and `theme` settings, so an old file restores cleanly; fuel logs
+in a file still count as odometer readings and as spend. The app shows the first car only:
+adding a second was a feature of the old screens.
 
-**One way to save a job.** `Features.logVisit` and `Features.updateJob` are what the new
-sheets save through, and the follow-ups a saved job owes (`oilFollowUp`, `applyInspection`,
-`inspectionFollowUp`) are the same functions the classic form calls. A record must mean the
-same thing whichever screen wrote it. Logging takes one cost per job; a shop name or a
-receipt photo turns that cost into a bill, and one photographed invoice is attached to
-every job it priced.
+**One way to save a job.** `Features.logVisit` and `Features.updateJob` are what every sheet
+saves through, with the follow-ups a saved job owes (`oilFollowUp`, `applyInspection`,
+`inspectionFollowUp`). Logging takes one cost per job; a shop name, a receipt photo or a
+warranty turns that cost into a bill, and one photographed invoice is attached to every job
+it priced.
 
-**No system popups in the new design.** Warnings appear in the sheet, beside the button
-that raised them, and a second tap ("Save anyway", "Tap again to delete") is the
-confirmation. A delete can be taken back from the toast. The backup code in `features.js`
-still speaks to the classic screens through `App` and `alert`; `next.js` answers both with
-its own sheets, so one tested export and import serves both designs.
+**No system popups.** Warnings appear in the sheet, beside the button that raised them, and
+a second tap ("Save anyway", "Tap again to delete") is the confirmation. A delete can be
+taken back from the toast, and a deleted record for thirty days from Car, Settings, Deleted
+records. `features.js` draws nothing and raises nothing: it answers with data or a rejected
+promise, and `forms.js` says it in a sheet.
 
 On the road strip, a job due by date has no km limit. Its place is an estimate at the car's
 driving rate, so it is rounded and labelled "about". Jobs within 2,000 km of each other
@@ -204,55 +207,34 @@ is never mistaken for a reading.
 **Climate multiplier.** Severe mode (`autocare_climate`) shortens every interval by 20%. It lives in its
 own localStorage key and **must** be included in backups — omitting it silently lengthens every interval.
 
-**The inspection expiry is typed, not derived.** The expiry is printed on the certificate;
-the date of the test is not something anyone remembers, so the Documents screen asks for the
-expiry and treats result, centre and cost as optional. Filling one of those optional fields
-also files a `Periodic Inspection` service record, dated back a standard year
-(`Features.inspectionDateFrom`) — and that record deliberately carries **no mileage**, because
-an estimated date paired with today's odometer would land a false reading in
-`getOdometerReadings` and wreck the km/day rate. A failure yields no certificate, hides the
-expiry field, and books a re-test 30 days from today. The Services page can still log an
-inspection you attended: there the expiry is *suggested* a year out from the service date and
-stays editable, so it never silently overwrites a date you typed. Centres come from
-`Features.INSPECTION_CENTRES` (Dammam, Khobar) — extend that array to add more.
+**The inspection expiry is typed, or set by logging the inspection.** The expiry is printed
+on the certificate, so the document sheet asks for that date and nothing else. Logging a
+`Periodic Inspection` suggests an expiry a year from the service date (`certificateExpiry`),
+editable, and a pass writes it to the car; a failure yields no certificate and books a
+re-test 30 days on. Only the newest inspection may do either (`inspectionFollowUp`). Centres
+come from `Features.INSPECTION_CENTRES` (Dammam, Khobar); extend that array to add more.
 
 **An interval the owner picks is the interval.** Choosing an oil type writes a *custom
 interval* for that car via `Recommendations.saveCustom`, which `getEffective` already
-prefers over manufacturer data — so the choice drives the schedule, the Action Center, the
-trip planner and the forecast alike. Before this it fed only the auto-created reminder,
+prefers over manufacturer data, so the choice drives the schedule, the reminders and the
+forecast alike. Before this it fed only the auto-created reminder,
 so switching 7,000 to 5,000 changed one screen and left every other one on Ford's 9,600.
 The climate multiplier applies to **manufacturer guidance only**: shrinking an explicit
 5,000 to 4,000 would put a number on screen that nobody chose.
 
 **No record is not the same as never done.** Most owners start logging partway through a
-car's life — this one began in August 2025, at 389,951 km. So `getMaintenanceStatus`
+car's life; this one began in August 2025, at 389,951 km. So `getMaintenanceStatus`
 returns `status: 'unknown'` with **null** due date, next mileage and km remaining rather
-than assuming "done today"; the health score drops those items from its denominator and
-reports what it was scored on; the forecast skips them, since there is no date to project
-from; and the Action Center raises **one** grouped nudge instead of one alarm per item.
-`Features.openBackfillModal` turns unknowns into knowns: one row per item, fill in what
-you remember. A blank row stays unknown, and the odometer field is optional and clearly
-marked — a remembered date paired with a guessed reading would corrupt the km/day rate.
-Expect the score to *fall* when someone backfills. That is correct: a real status is
-replacing a flattering guess.
+than assuming "done today"; the forecast skips those items, since there is no date to project
+from; and the Car screen says "No record yet". To turn an unknown into a known, log the job
+with the date remembered and the odometer left empty: a remembered date paired with a guessed
+reading would corrupt the km/day rate, which is why the field is never filled in for you.
 
-**The service picker is grouped, and grouping is display only.** `Recommendations.GROUPS`
-lays the picker out by system with what the car currently owes pinned on top
-(`dueTypes`). The strings inside it are data keys, so regrouping never touches stored
-history. Every type in `logTypes()` appears in `GROUPS` exactly once **except**
-`LEGACY_TYPES` — currently just `"Brake Pads"`, which stays valid for records made before
-the front/rear split but is no longer offered for new ones, since a fresh one names no
-axle and neither axle's schedule can see it. A due type therefore has two checkboxes,
-which is why the save path de-duplicates before filing.
-
-**The trip planner reads the schedule forward.** This owner drives between cities, so the
-question that matters is not "what is due?" but "what runs out while I am 700 km from my
-own workshop?". `Storage.planTrip` projects the odometer over one journey and reports what
-is already overdue, what crosses its threshold en route — as a distance *into* the trip,
-not an absolute reading — and what the drive itself costs in fuel and wear. Tyres are
-checked separately because they are judged separately. Items with no record are counted
-and named, never silently skipped: a check that quietly ignores six services would give
-false confidence, which on a long drive is worse than no answer.
+**The picker leads with what is due.** Step 1 of logging lists the jobs that are due now or
+soon, then everything else in `Recommendations.logTypes()` order. The strings are data keys,
+so reordering never touches stored history. `LEGACY_TYPES` (currently just `"Brake Pads"`)
+stays valid for records made before the front/rear split but is not offered for new ones,
+since a fresh one names no axle and neither axle's schedule can see it.
 
 **Tyres are judged separately from the schedule.** `Storage.getTyreStatus` is the single
 authority, because tyres run out three ways at once — distance on the set, age of the
@@ -265,50 +247,46 @@ under the severe-climate multiplier, which is barely twelve months of his drivin
 
 **Fuel is estimated, not logged.** Tank-by-tank logging never happened in a year of real
 use, and fuel is ~90% of this car's running cost, so cost-per-km was understating reality
-by 10x. `Features.getFuelEstimateFor` derives it from one setting instead — either
-L/100km plus a pump price, or a single monthly spend figure — and the Settings panel shows
-what the numbers work out to in SAR/year *and* L/100km, so a mistyped figure is visible
-rather than silently distorting every cost in the app. Estimated fuel is always labelled
-`Fuel (est.)` and shown beside the maintenance figure, never merged into one number:
-maintenance-per-km is the one that rises as a car degrades, so it has to stay visible.
+by 10x. `Features.getFuelEstimateFor` derives it from one setting instead (Car, Costs, Fuel
+estimate): either L/100 km plus a pump price, or a single monthly spend figure. The sheet
+shows what the numbers work out to in SAR a year *and* L/100 km as they are typed, so a
+mistyped figure is visible rather than silently distorting every cost in the app. With it
+on, the Costs card names the two parts under the total: maintenance-per-km is the one that
+rises as a car degrades, so it has to stay visible.
 The setting is in `SETTING_KEYS`, so it survives a backup — leaving it out would repeat
 the climate-multiplier mistake.
 
-**Fuel is excluded from keep-or-sell.** You would pay it on any car, so it says nothing about whether
-*this* car is worth keeping. Only maintenance counts toward the verdict.
-
-**Deletes go to a 30-day trash**, and photos belonging to trashed records are retained so a restore
-keeps its receipts (`Storage.getAllReferencedBills`).
+**Deletes go to a 30-day trash** (Car, Settings, Deleted records), and photos belonging to
+trashed records are retained so a restore keeps its receipts (`Storage.getAllReferencedBills`).
 
 **Service worker is network-first** with `updateViaCache: 'none'` and a guarded reload on
 `controllerchange`. Cache-first caused deploys never to reach installed PWAs.
 
-**No `window.open()` anywhere.** iOS blocks it in a standalone PWA. Receipts use an in-app overlay;
-printing uses a hidden iframe.
+**No `window.open()` anywhere.** iOS blocks it in a standalone PWA. Receipts use an in-app overlay.
 
 ---
 
 ## Verification procedure
 
-**Open `checks.html` and press Run.** ~350 checks, a few seconds. It drives the real app
-inside a 402px iframe, so the render and overflow checks see what an iPhone sees.
+**Open `checks.html` and press Run.** About 340 checks, a few seconds. It loads the real app
+(`index.html`) in a 402px iframe, so the render and overflow checks see what an iPhone sees.
 
 What it covers:
 
-- Odometer projection, the driving rate, and that a lower reading cannot overwrite a higher one
-- Whichever-comes-first due logic, overdue detection, the climate multiplier
-- `certificateExpiry` / `inspectionDateFrom` being exact inverses
-- That a back-dated inspection record leaves the driving rate untouched
-- Trash round trip, duplicate detection, backups carrying settings
-- Every page and every modal rendering in **both** languages without throwing
-- No element exceeding 402px, pages *and* modals
-- **No raw `${...}` in the rendered DOM** — three of these once shipped, printing their
-  own source on the dashboard
-- Arabic sweep, reported as warnings rather than failures
+- The rules, by calling the shared code directly: odometer projection and the driving rate,
+  whichever-comes-first, the climate multiplier, a record without a reading, pad wear from
+  measurements, readings that contradict, tyres, accidents, fuel, the forecast, warranties,
+  the calendar file, backup and restore, and that drawing a screen writes nothing
+- The screens, by tapping and typing: Home, logging in three steps, editing and deleting with
+  Undo, the odometer sheet, documents, intervals, fuel, tyres, car details, search, readings
+  to check, deleted records, a phone with no car yet
+- No element wider than 402px on any screen or sheet, and **no raw `${...}`** in what is drawn
+- Arabic: every screen and every sheet is swept for text left in English, as a failure
 
 **It snapshots and restores all of `localStorage`, including when a check throws.** The
 page is served from the same origin as the live app, so without that a run would
-overwrite real records. Never remove that `finally` block. IndexedDB is never touched.
+overwrite real records. Never remove that `finally` block. Receipt photos (IndexedDB) are
+compared at the end and repaired if a run removed any.
 
 Two things the suite cannot do, so you still must:
 
@@ -327,16 +305,20 @@ cabin filter, coolant and the brake check were corrected for the Taurus in Novem
 owner's decision. Spark plugs and transmission are overridden on his car by custom intervals,
 so their table rows do nothing for him and are left for the rebuild. Battery is still invented.
 
-**The owner's own data:**
+**The owner's own data** (from his backup of 2026-11-05; only he can change it, on the phone):
 
-- Odometer inconsistency: Coolant Flush logged 2026-05-01 at 410,800 km, Air Filter
-  2026-04-12 at 414,521 km. One is mistyped. If it is the coolant, the next one is due later
-  than the app says.
-- A second, smaller instance: a service on 2026-08-18 reads 428,641 km, a manual reading
-  on 2026-08-19 reads 428,640.
-- The new tyres have no DOT date, so their age isn't tracked.
-- Fuel logging unused. Cost-per-km uses an estimate instead (11.6 L/100km at 2.33 SAR), but
-  the tank-by-tank page and the consumption anomaly warning stay dormant.
+- Coolant Flush is logged 2026-05-01 at 410,800 km and Air Filter 2026-04-12 at 414,521 km.
+  One is mistyped. The app now raises this on Home and Car ("Readings to check") and, in the
+  record, says what his other readings put that day at (about 416,300 km for the coolant).
+- The brake pad figures (front 9 mm, rear 5 mm, 2026-09-05) were a shop's "fraction of life
+  left" turned into mm, so the estimate built on them is soft. A thickness in mm at the next
+  brake check replaces it.
+- The tyres fitted 2026-10-15 have no DOT date, so their age isn't tracked. Car, Tyres, Tyre
+  details now asks for it.
+- The fuel estimate is off on his phone, so running cost shows maintenance only.
+
+**Not yet seen on the iPhone:** Add to Calendar. The file is right (checked line by line), but
+whether the share sheet offers Calendar directly is unknown from here.
 
 ## Verified Ford intervals — 2013 Taurus
 
