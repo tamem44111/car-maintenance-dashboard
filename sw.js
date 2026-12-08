@@ -1,4 +1,4 @@
-const CACHE = 'autocare-v49';
+const CACHE = 'autocare-v50';
 const ASSETS = ['./', './index.html', './i18n.js', './photos.js', './storage.js', './recommendations.js', './features.js',
     './next/next.css', './next/next.js', './next/forms.js', './manifest.json', './icon-192.png', './icon-512.png',
     // two addresses the app once lived at; each only sends the phone back to ./

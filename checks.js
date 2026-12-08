@@ -633,6 +633,14 @@ const Checks = {
             await new Promise(r => setTimeout(r, 200));
             this.ok('a file that is not a backup is refused in words', !!$('.say') && /not readable/.test($('.say').textContent), ($('.say') || {}).textContent);
             tap('[data-close="sheet"]');
+            W.eval(`Next.importFile(new File([JSON.stringify({ formatVersion: 2, cars: [], services: [], reminders: [],
+                odometerLogs: [{ id: 'km-only-check', carId: 'test-car', km: 1, date: '2026-01-01' }] })], 'rafeeq-km.json'))`);
+            await new Promise(r => setTimeout(r, 200));
+            this.ok('a file with no car offers only Add, and says why',
+                !$('[data-do="importAs"][data-arg="replace"]') && !!$('[data-do="importAs"][data-arg="merge"]') && /no car/.test(sheet().innerText),
+                sheet() && sheet().innerText.slice(0, 160));
+            this.eq('no overflow in that sheet', wide(D.getElementById('sheet')), []);
+            tap('[data-close="sheet"]');
 
             tap('[data-do="lang"][data-arg="ar"]');
             this.eq('the language switch mirrors the page and is remembered', [D.documentElement.getAttribute('dir'), store.getItem('autocare_lang')], ['rtl', 'ar']);
@@ -941,6 +949,24 @@ const Checks = {
             const refuse = file => Features.readBackup(file).then(() => 'read', e => e.message);
             this.ok('text that is not JSON is refused in words', /not readable/.test(await refuse(new W.File(['hello'], 'a.txt'))));
             this.ok('JSON that is not a backup is refused in words', /AutoCare backup/.test(await refuse(new W.File(['{"cars":1}'], 'a.json'))));
+        });
+        await T('a file with no car in it', async () => {
+            // Another app (Rafeeq, the car screen) hands over one odometer reading this way.
+            // Replacing with it would empty the phone, so it can only be added.
+            const reading = { id: '1782000000000rafq', carId: 'test-car', km: 437900, date: '2026-12-21' };
+            const kmOnly = () => new W.File([JSON.stringify({ formatVersion: 2, exportedAt: '2026-12-21T08:00:00.000Z',
+                cars: [], services: [], reminders: [], odometerLogs: [reading] })], 'rafeeq-km.json');
+            const info = await Features.readBackup(kmOnly());
+            this.eq('is read as add-only', info.addOnly, true);
+            this.eq('a full backup is not', (await Features.readBackup(backupFile({}))).addOnly, false);
+            const before = [Storage.getCars().length, Storage.getServices('all').length];
+            const refused = await Features.applyImport(info.data, 'replace').then(() => 'replaced', e => e.message);
+            this.ok('replacing with it is refused in words', /cannot replace/.test(refused), refused);
+            this.eq('and the phone keeps its car and records', [Storage.getCars().length, Storage.getServices('all').length], before);
+            const done = await Features.applyImport(info.data, 'merge');
+            this.eq('adding it brings in the reading', [Storage.getOdometerLogs('test-car').some(o => o.id === reading.id && o.km === 437900), done.readings], [true, 1]);
+            this.eq('adding it twice adds nothing more', (await Features.applyImport(info.data, 'merge')).readings, 0);
+            Storage.deleteOdometerLog(reading.id);
         });
 
         // -- dates --

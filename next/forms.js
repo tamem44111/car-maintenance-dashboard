@@ -818,8 +818,14 @@ ${t('A due date is today\'s estimate. Add the file again after a service and the
     },
 
     importHTML() {
-        const { data, inFile, onPhone, older } = this.form.info;
+        const { data, inFile, onPhone, older, addOnly } = this.form.info;
         const long = iso => (iso ? this.date(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+        if (addOnly) {
+            const n = ['services', 'reminders', 'fuelLogs', 'odometerLogs'].reduce((sum, k) => sum + (Array.isArray(data[k]) ? data[k].length : 0), 0);
+            return this.sheetHead(t('Restore a backup'), t('This file has no car in it, so it can only add its {n} record(s) to this phone.', { n }))
+                + `<button type="button" class="primary" data-do="importAs" data-arg="merge">${t('Add to what is here')}</button>
+            <p class="hint">${t('Keeps everything on this phone and adds only what it does not have.')}</p>`;
+        }
         return this.sheetHead(t('Restore a backup'), t('This file has {n} service records, the latest on {d}.', { n: data.services.length, d: long(inFile) }))
             + (older ? `<p class="warn" role="alert">${t('This phone has newer records, up to {d}. Replacing removes them.', { d: long(onPhone) })}</p>` : '')
             + `<button type="button" class="primary" data-do="importAs" data-arg="replace">${t('Replace everything on this phone')}</button>
@@ -839,6 +845,7 @@ ${t('A due date is today\'s estimate. Add the file again after a service and the
                 t('{n} car(s)', { n: r.cars }),
                 t('{n} service record(s)', { n: r.services }),
                 t('{n} receipt photo(s)', { n: r.photos }) + (r.failed ? ' ' + t('({n} could not be read)', { n: r.failed }) : ''),
+                ...(mode === 'merge' && r.readings ? [t('{n} odometer reading(s) added', { n: r.readings })] : []),
                 t(r.settings === 'kept' ? 'Settings left as they were' : r.settings === 'restored' ? 'Settings restored' : 'No settings in this file — check climate mode in Settings')
             ].join('\n'));
         }).catch(() => { this.closeSheet(); this.render(); this.notice(t('Records imported, but some receipt photos could not be restored.')); });

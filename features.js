@@ -114,7 +114,10 @@ const Features = {
                 }
                 const newest = list => (list || []).map(s => s.date).filter(Boolean).sort().pop() || '';
                 const inFile = newest(data.services), onPhone = newest(Storage.getServices('all'));
-                resolve({ data, inFile, onPhone, older: !!onPhone && inFile < onPhone });
+                // A file with no car (Rafeeq's odometer reading, say) can only be added:
+                // replacing with it would leave this phone with nothing.
+                const addOnly = data.cars.length === 0;
+                resolve({ data, inFile, onPhone, older: !addOnly && !!onPhone && inFile < onPhone, addOnly });
             };
             reader.onerror = () => reject(new Error(t('Could not read that file.')));
             reader.readAsText(file);
@@ -126,16 +129,23 @@ const Features = {
     // never overrides, so an interval or a setting this phone already has stays.
     // Resolves once the receipt photos have landed, with what was brought in.
     applyImport(data, mode) {
+        if (mode !== 'merge' && !(Array.isArray(data.cars) && data.cars.length)) {
+            return Promise.reject(new Error(t('This file has no car in it, so it cannot replace what is on this phone.')));
+        }
         let settings = 'kept';
+        let readings = Array.isArray(data.odometerLogs) ? data.odometerLogs.length : 0;
         if (mode === 'merge') {
             const existing = Storage.getAll();
+            const added = {};
             const mergeBy = (key) => {
+                added[key] = 0;
                 if (!Array.isArray(data[key])) return;
                 if (!Array.isArray(existing[key])) existing[key] = [];
                 const seen = new Set(existing[key].map(x => x.id));
-                data[key].forEach(x => { if (!seen.has(x.id)) existing[key].push(x); });
+                data[key].forEach(x => { if (!seen.has(x.id)) { existing[key].push(x); seen.add(x.id); added[key]++; } });
             };
             ['cars', 'services', 'reminders', 'fuelLogs', 'odometerLogs', 'trash', 'snoozes'].forEach(mergeBy);
+            readings = added.odometerLogs;
             Storage.save(existing);
             if (data.customRecs) {
                 const mine = Recommendations.getCustom();
@@ -161,7 +171,7 @@ const Features = {
                     this.cleanupPhotos();
                 }
                 return { cars: Storage.getCars().length, services: Storage.getServices('all').length,
-                    photos: ok, failed: results.length - ok, settings };
+                    photos: ok, failed: results.length - ok, settings, readings };
             });
     },
 
