@@ -18,6 +18,28 @@
     <div id="viewer"></div>
     <div id="toast" role="status" aria-live="polite"></div>
 
+    <script>
+    // Without its stylesheet the app is plain text and huge icons. A phone can miss it
+    // once (a deploy in progress, one bar of signal), and an installed app is then kept
+    // in memory looking like that. So whenever the app is shown, it checks that the
+    // stylesheet arrived, and fetches it again if it did not.
+    window.__restyle = function () {
+        var root = document.documentElement;
+        if (getComputedStyle(root).getPropertyValue('--styled').trim() === '1' || window.__restyling) return;
+        window.__restyling = true;
+        var old = document.querySelector('link[rel="stylesheet"]');
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'next/next.css?r=' + Date.now();
+        link.onload = function () { window.__restyling = false; if (old && old !== link) old.remove(); };
+        link.onerror = function () { window.__restyling = false; link.remove(); };
+        document.head.appendChild(link);
+    };
+    window.addEventListener('load', window.__restyle);
+    window.addEventListener('pageshow', window.__restyle);
+    window.addEventListener('online', window.__restyle);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) window.__restyle(); });
+    </script>
     <script src="i18n.js"></script>
     <script src="photos.js"></script>
     <script src="storage.js"></script>

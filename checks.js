@@ -505,6 +505,19 @@ const Checks = {
             this.eq('no overflow on Home at 402px', wide(D.body), []);
             this.eq('no raw template literals', app.innerText.match(/\$\{[^}]*\}/g) || [], []);
 
+            // 2026-12-09: the phone drew the app as plain text, its stylesheet missing.
+            // The page must notice and fetch it again by itself.
+            const styled = () => W.getComputedStyle(D.documentElement).getPropertyValue('--styled').trim() === '1';
+            this.ok('the stylesheet says it has arrived', styled());
+            const sheetLink = D.querySelector('link[rel="stylesheet"]');
+            sheetLink.href = 'next/not-there.css';
+            await new Promise(r => setTimeout(r, 150));
+            this.ok('a page without it can tell', !styled());
+            W.__restyle();
+            for (let i = 0; i < 40 && !styled(); i++) await new Promise(r => setTimeout(r, 50));
+            this.ok('and gets it back without a reload', styled() && D.querySelectorAll('link[rel="stylesheet"]').length === 1,
+                [...D.querySelectorAll('link[rel="stylesheet"]')].map(l => l.getAttribute('href')).join(', '));
+
             // looking is not changing: every screen and sheet opened, nothing saved
             tap('[data-go="history"]'); tap('.visit'); tap('[data-close="sheet"]');
             tap('[data-go="car"]');

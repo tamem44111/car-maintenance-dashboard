@@ -262,6 +262,15 @@ trashed records are retained so a restore keeps its receipts (`Storage.getAllRef
 **Service worker is network-first** with `updateViaCache: 'none'` and a guarded reload on
 `controllerchange`. Cache-first caused deploys never to reach installed PWAs.
 
+**An error page is never a stylesheet.** On 2026-12-09 the phone drew the app as plain text
+with huge icons: its stylesheet had not arrived, and an installed app stays in memory as it
+first drew. GitHub Pages can answer 503 during a deploy, and the service worker used to pass
+any answer through, and to hand the app's own page to a stylesheet request when offline.
+Now a failed answer counts as no signal and the saved copy is used; only opening the app
+falls back to the app's page. `next.css` sets `--styled: 1`, and `index.html` checks it on
+load, on returning to the app and on coming back online, and fetches the stylesheet again
+(`?r=…`, which the worker answers from the saved copy when offline) if it is missing.
+
 **No `window.open()` anywhere.** iOS blocks it in a standalone PWA. Receipts use an in-app overlay.
 
 ---
